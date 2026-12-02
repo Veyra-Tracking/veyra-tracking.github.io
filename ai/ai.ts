@@ -128,7 +128,11 @@ async function sendToEevee(
   setStatus("EEVEE is thinking...");
 
   try {
-    const response = await fetch("/api/eevee", {
+    const API_URL = window.location.hostname === "localhost"
+  ? "http://localhost:3000"
+  : "https://veyra-eevee.minecraftmobileexplorer.workers.dev";
+
+  const response = await fetch(`${API_URL}/api/eevee`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json"
