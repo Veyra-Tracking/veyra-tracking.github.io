@@ -1,489 +1,222 @@
 
-const map = L.map('map', {
+const map = L.map("map", {
   zoomControl: true
-}).setView([33.75, -84.39], 6);
+}).setView([33.544, -84.233], 7);
 
-L.tileLayer(
-  'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+const baseMap = L.tileLayer(
+  "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
   {
     maxZoom: 19,
-    attribution: '© OpenStreetMap'
+    attribution: "© OpenStreetMap contributors"
   }
 ).addTo(map);
 
-const $ = id => document.getElementById(id);
+const satelliteLayer = L.tileLayer.wms(
+  "https://gibs.earthdata.nasa.gov/wms/epsg3857/best/wms.cgi",
+  {
+    layers: "GOES-East_ABI_GeoColor",
+    format: "image/jpeg",
+    transparent: false,
+    version: "1.3.0",
+    tileSize: 256,
+    attribution: "NASA GIBS"
+  }
+);
 
-let radarLayer = null;
-let satelliteLayer = null;
-let alertLayer = null;
-
-let radarFrames = [];
-let frameIndex = 0;
-let timer = null;
-
-let radarEnabled = true;
-let satelliteEnabled = false;
-let alertsEnabled = false;
-
-let pathMode = false;
-let pathPoints = [];
-let pathLine = null;
-let pathMarkers = [];
-
-const status = $('mapStatus');
-
-/* MAP COORDINATES */
-
-map.on('mousemove', e => {
-  $('coordinates').textContent =
-    `LAT ${e.latlng.lat.toFixed(3)} · LON ${e.latlng.lng.toFixed(3)}`;
-});
-
-/* RADAR */
-
-async function loadRadar() {
-  $('frameTime').textContent = 'Updating radar...';
-
-  try {
-    const response = await fetch(
-      'https://api.rainviewer.com/public/weather-maps.json'
+const alertLayer = L.geoJSON(null, {
+  style: feature => {
+    const severity = feature.properties?.severity;
+    return {
+      color: severity === "Extreme" ? "#ff3333" :
+             severity === "Severe" ? "#ff8b32" : "#e9c84a",
+      weight: 2,
+      fillOpacity: 0.12
+    };
+  },
+  onEachFeature: (feature, layer) => {
+    const p = feature.properties || {};
+    layer.bindPopup(
+      `<strong>${p.event || "Weather alert"}</strong><br>${p.headline || ""}`
     );
-
-    if (!response.ok) {
-      throw new Error('Radar feed unavailable');
-    }
-
-    const data = await response.json();
-
-    radarFrames = [
-      ...(data.radar?.past || []),
-      ...(data.radar?.nowcast || [])
-    ];
-
-    if (!radarFrames.length) {
-      throw new Error('No radar frames returned');
-    }
-
-    $('timeline').max = radarFrames.length - 1;
-
-    $('frameCount').textContent =
-      `${radarFrames.length} AVAILABLE FRAMES`;
-
-    frameIndex = Math.max(
-      0,
-      radarFrames.length -
-      (data.radar?.nowcast?.length
-        ? data.radar.nowcast.length + 1
-        : 1)
-    );
-
-    showRadarFrame(frameIndex);
-
-  } catch (error) {
-    $('frameTime').textContent = 'Radar feed unavailable';
-    console.warn(error);
   }
+}).addTo(map);
+
+const radarToggle = document.getElementById("radarToggle");
+const satelliteToggle = document.getElementById("satelliteToggle");
+const alertsToggle = document.getElementById("alertsToggle");
+
+Radar.init(map);
+const weather = Weather.init(map);
+
+let toolMode = null;
+let marks = [];
+let trackPoints = [];
+let toolLine = null;
+let measureLine = null;
+
+function setTool(mode) {
+  toolMode = toolMode === mode ? null : mode;
+  document.getElementById("measureBtn").textContent =
+    toolMode === "measure" ? "CANCEL MEASURE" : "MEASURE";
+  document.getElementById("trackBtn").textContent =
+    toolMode === "track" ? "CANCEL TRACK" : "TRACK POINTS";
+
+  document.getElementById("toolInfo").textContent =
+    toolMode === "measure"
+      ? "Click two map points to measure straight-line distance."
+      : toolMode === "track"
+      ? "Click map locations in order to draw a manually plotted track."
+      : "Choose a tool, then click locations on the map.";
 }
 
-function showRadarFrame(index) {
-  if (!radarFrames.length) return;
+function clearMarks() {
+  marks.forEach(mark => map.removeLayer(mark));
+  marks = [];
+  trackPoints = [];
 
-  frameIndex = Math.max(
-    0,
-    Math.min(index, radarFrames.length - 1)
-  );
+  if (toolLine) map.removeLayer(toolLine);
+  if (measureLine) map.removeLayer(measureLine);
 
-  const frame = radarFrames[frameIndex];
-
-  if (radarLayer) {
-    map.removeLayer(radarLayer);
-  }
-
-  radarLayer = L.tileLayer(
-    `https://tilecache.rainviewer.com${frame.path}/256/{z}/{x}/{y}/2/1_1.png`,
-    {
-      opacity: 0.68,
-      zIndex: 300,
-      attribution: 'RainViewer'
-    }
-  );
-
-  if (radarEnabled) {
-    radarLayer.addTo(map);
-  }
-
-  $('timeline').value = frameIndex;
-
-  $('frameTime').textContent =
-    new Date(frame.time * 1000).toLocaleString();
+  toolLine = null;
+  measureLine = null;
+  document.getElementById("toolInfo").textContent = "Map marks cleared.";
 }
 
-$('timeline').addEventListener('input', e => {
-  showRadarFrame(Number(e.target.value));
-});
-
-/* RADAR PLAYBACK */
-
-function stopPlayback() {
-  if (timer) clearInterval(timer);
-
-  timer = null;
-  $('playBtn').textContent = '▶';
+function distanceMiles(a, b) {
+  return map.distance(a, b) / 1609.344;
 }
 
-$('playBtn').addEventListener('click', () => {
-  if (timer) {
-    stopPlayback();
-    return;
-  }
+map.on("click", event => {
+  const { lat, lng } = event.latlng;
 
-  if (!radarFrames.length) return;
+  document.getElementById("coordinates").textContent =
+    `LAT ${lat.toFixed(3)} / LON ${lng.toFixed(3)}`;
 
-  $('playBtn').textContent = 'Ⅱ';
+  weather.update(lat, lng);
 
-  timer = setInterval(() => {
-    showRadarFrame((frameIndex + 1) % radarFrames.length);
-  }, Number($('speedSelect').value));
-});
+  if (toolMode === "measure") {
+    marks.push(L.marker(event.latlng).addTo(map));
+    if (marks.length === 2) {
+      const miles = distanceMiles(marks[0].getLatLng(), marks[1].getLatLng());
+      measureLine = L.polyline(
+        [marks[0].getLatLng(), marks[1].getLatLng()],
+        { color: "#38a7ff", weight: 3, dashArray: "7 6" }
+      ).addTo(map);
 
-$('speedSelect').addEventListener('change', () => {
-  if (timer) {
-    stopPlayback();
-    $('playBtn').click();
-  }
-});
-
-$('refreshBtn').addEventListener('click', loadRadar);
-
-/* LAYER CONTROLS */
-
-function setLayer(name, enabled) {
-
-  if (name === 'radar') {
-    radarEnabled = enabled;
-
-    if (radarLayer) {
-      enabled
-        ? radarLayer.addTo(map)
-        : map.removeLayer(radarLayer);
+      document.getElementById("toolInfo").textContent =
+        `Straight-line distance: ${miles.toFixed(2)} miles. This is a map measurement, not a storm forecast.`;
+      setTool(null);
     }
-
-    status.textContent = enabled ? 'RADAR VIEW' : 'MAP VIEW';
-  }
-
-  if (name === 'satellite') {
-    satelliteEnabled = enabled;
-
-    if (enabled) {
-      const date = new Date().toISOString().slice(0, 10);
-
-      if (!satelliteLayer) {
-        satelliteLayer = L.tileLayer(
-          `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/GOES-East_ABI_GeoColor/default/${date}/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg`,
-          {
-            opacity: 0.78,
-            zIndex: 250,
-            attribution: 'NASA GIBS'
-          }
-        );
-      }
-
-      satelliteLayer.addTo(map);
-
-    } else if (satelliteLayer) {
-      map.removeLayer(satelliteLayer);
-    }
-
-    status.textContent = enabled
-      ? 'SATELLITE VIEW'
-      : (radarEnabled ? 'RADAR VIEW' : 'MAP VIEW');
-  }
-
-  if (name === 'alerts') {
-    alertsEnabled = enabled;
-
-    if (enabled) {
-      loadAlerts();
-    } else {
-      if (alertLayer) map.removeLayer(alertLayer);
-
-      $('alertList').innerHTML =
-        '<p class="muted">Turn on Active alerts to load alerts near the map.</p>';
-    }
-  }
-}
-
-document.querySelectorAll('.layer-btn').forEach(button => {
-
-  button.addEventListener('click', () => {
-
-    const layer = button.dataset.layer;
-    const enabled = !button.classList.contains('active');
-
-    button.classList.toggle('active', enabled);
-
-    button.querySelector('.toggle')
-      .classList.toggle('on', enabled);
-
-    setLayer(layer, enabled);
-  });
-
-});
-
-/* NWS ACTIVE ALERTS */
-
-async function loadAlerts() {
-
-  const center = map.getCenter();
-
-  const url =
-    `https://api.weather.gov/alerts/active?point=${center.lat.toFixed(4)},${center.lng.toFixed(4)}`;
-
-  $('alertList').innerHTML =
-    '<p class="muted">Checking alerts near map center...</p>';
-
-  try {
-
-    const response = await fetch(url, {
-      headers: {
-        Accept: 'application/geo+json'
-      }
-    });
-
-    if (!response.ok) {
-      throw new Error('NWS alerts unavailable');
-    }
-
-    const data = await response.json();
-
-    if (alertLayer) {
-      map.removeLayer(alertLayer);
-    }
-
-    const features = data.features || [];
-
-    alertLayer = L.geoJSON(features, {
-
-      style: {
-        color: '#ff9b45',
-        weight: 2,
-        fillColor: '#ff9b45',
-        fillOpacity: 0.12
-      },
-
-      onEachFeature: (feature, layer) => {
-        layer.bindPopup(
-          `<b>${escapeHtml(feature.properties.event || 'Weather alert')}</b><br>
-          ${escapeHtml(feature.properties.headline || '')}`
-        );
-      }
-
-    });
-
-    if (alertsEnabled) {
-      alertLayer.addTo(map);
-    }
-
-    $('alertList').innerHTML = features.length
-      ? features.slice(0, 8).map(feature => `
-          <div class="alert-card">
-            <b>${escapeHtml(feature.properties.event || 'Weather alert')}</b>
-            <small>${escapeHtml(feature.properties.areaDesc || 'Area not specified')}</small>
-          </div>
-        `).join('')
-      : '<p class="muted">No active NWS alerts found near the map center.</p>';
-
-  } catch (error) {
-
-    $('alertList').innerHTML =
-      '<p class="muted">Could not retrieve alerts. NWS data is available for the United States only.</p>';
-
-  }
-}
-
-function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, char => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;'
-  })[char]);
-}
-
-map.on('moveend', () => {
-  if (alertsEnabled) loadAlerts();
-});
-
-/* LOCATION SEARCH */
-
-async function searchPlace() {
-
-  const query = $('searchInput').value.trim();
-
-  if (!query) return;
-
-  $('searchBtn').textContent = '...';
-
-  try {
-
-    const response = await fetch(
-      `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(query)}`,
-      {
-        headers: {
-          'Accept-Language': 'en'
-        }
-      }
-    );
-
-    const data = await response.json();
-
-    if (!data.length) {
-      throw new Error('Place not found');
-    }
-
-    const latitude = Number(data[0].lat);
-    const longitude = Number(data[0].lon);
-
-    map.setView([latitude, longitude], 10);
-
-    L.popup()
-      .setLatLng([latitude, longitude])
-      .setContent(escapeHtml(data[0].display_name))
-      .openOn(map);
-
-  } catch (error) {
-
-    alert('Could not find that place. Try a nearby city or a more specific search.');
-
-  } finally {
-
-    $('searchBtn').textContent = '⌕';
-
-  }
-}
-
-$('searchBtn').addEventListener('click', searchPlace);
-
-$('searchInput').addEventListener('keydown', event => {
-  if (event.key === 'Enter') searchPlace();
-});
-
-/* SPC OUTLOOKS */
-
-$('spcBtn').addEventListener('click', () => {
-  window.open(
-    'https://www.spc.noaa.gov/products/outlook/',
-    '_blank',
-    'noopener'
-  );
-});
-
-/* DISTANCE MEASUREMENT */
-
-$('pathBtn').addEventListener('click', () => {
-
-  pathMode = !pathMode;
-  pathPoints = [];
-
-  if (pathLine) map.removeLayer(pathLine);
-
-  pathMarkers.forEach(marker => map.removeLayer(marker));
-  pathMarkers = [];
-
-  $('pathBtn').style.background =
-    pathMode ? '#1a3b60' : 'transparent';
-
-  $('pathInfo').classList.toggle('hidden', !pathMode);
-
-  $('pathInfo').textContent = pathMode
-    ? 'Click two points on the map to measure a straight-line route. This is a distance tool, not a storm forecast.'
-    : '';
-
-});
-
-map.on('click', event => {
-
-  if (!pathMode) return;
-
-  pathPoints.push(event.latlng);
-
-  pathMarkers.push(
-    L.marker(event.latlng).addTo(map)
-  );
-
-  if (pathPoints.length === 2) {
-
-    pathLine = L.polyline(pathPoints, {
-      color: '#5bb6ff',
-      weight: 3,
-      dashArray: '7 7'
+  } else if (toolMode === "track") {
+    const marker = L.circleMarker(event.latlng, {
+      radius: 6,
+      color: "#ffffff",
+      weight: 2,
+      fillColor: "#38a7ff",
+      fillOpacity: 1
     }).addTo(map);
 
-    const km = map.distance(
-      pathPoints[0],
-      pathPoints[1]
-    ) / 1000;
+    marker.bindPopup(`Track point ${trackPoints.length + 1}`);
+    marks.push(marker);
+    trackPoints.push(event.latlng);
 
-    const miles = km * 0.621371;
+    if (toolLine) map.removeLayer(toolLine);
+    if (trackPoints.length > 1) {
+      toolLine = L.polyline(trackPoints, {
+        color: "#38a7ff",
+        weight: 3,
+        dashArray: "8 6"
+      }).addTo(map);
+    }
 
-    $('pathInfo').textContent =
-      `Straight-line distance: ${miles.toFixed(1)} mi (${km.toFixed(1)} km). This measurement does not predict storm movement.`;
+    const total = trackPoints.slice(1).reduce(
+      (sum, point, index) =>
+        sum + distanceMiles(trackPoints[index], point), 0
+    );
 
-    pathMode = false;
-
-    $('pathBtn').style.background = 'transparent';
+    document.getElementById("toolInfo").textContent =
+      `${trackPoints.length} manually selected points · ${total.toFixed(2)} miles along the plotted line. No automatic storm detection or movement speed is calculated.`;
   }
-
 });
 
-/* MY LOCATION */
+document.getElementById("measureBtn").addEventListener("click", () => {
+  setTool("measure");
+  marks.forEach(mark => map.removeLayer(mark));
+  marks = [];
+  if (measureLine) map.removeLayer(measureLine);
+  measureLine = null;
+});
 
-$('locateBtn').addEventListener('click', () => {
+document.getElementById("trackBtn").addEventListener("click", () => {
+  setTool("track");
+  marks.forEach(mark => map.removeLayer(mark));
+  marks = [];
+  trackPoints = [];
+  if (toolLine) map.removeLayer(toolLine);
+  toolLine = null;
+});
 
+document.getElementById("clearBtn").addEventListener("click", clearMarks);
+
+satelliteToggle.addEventListener("change", event => {
+  if (event.target.checked) satelliteLayer.addTo(map);
+  else map.removeLayer(satelliteLayer);
+});
+
+alertsToggle.addEventListener("change", event => {
+  if (event.target.checked) alertLayer.addTo(map);
+  else map.removeLayer(alertLayer);
+});
+
+async function loadMapAlerts() {
+  try {
+    const center = map.getCenter();
+    const response = await fetch(
+      `https://api.weather.gov/alerts/active?point=${center.lat},${center.lng}`,
+      { headers: { "Accept": "application/geo+json" } }
+    );
+    if (!response.ok) throw new Error("Alert request failed");
+    const data = await response.json();
+    alertLayer.clearLayers();
+    alertLayer.addData(data);
+  } catch (error) {
+    console.warn("Could not load alert polygons:", error);
+  }
+}
+
+document.getElementById("alertsBtn").addEventListener("click", loadMapAlerts);
+map.on("moveend", loadMapAlerts);
+loadMapAlerts();
+
+document.getElementById("locateBtn").addEventListener("click", () => {
   if (!navigator.geolocation) {
-    alert('Location is not available in this browser.');
+    document.getElementById("mapStatus").textContent =
+      "Location is not available in this browser.";
     return;
   }
 
   navigator.geolocation.getCurrentPosition(
-
     position => {
-
-      map.setView(
-        [
-          position.coords.latitude,
-          position.coords.longitude
-        ],
-        9
-      );
-
+      const lat = position.coords.latitude;
+      const lon = position.coords.longitude;
+      map.setView([lat, lon], 10);
+      weather.update(lat, lon);
     },
-
     () => {
-      alert('Could not access your location. Check browser location permissions.');
+      document.getElementById("mapStatus").textContent =
+        "Location permission was not granted.";
     }
-
   );
-
 });
 
-/* FULLSCREEN */
-
-$('fullscreenBtn').addEventListener('click', () => {
-
-  const element = document.querySelector('.map-panel');
-
-  if (!document.fullscreenElement) {
-    element.requestFullscreen?.();
-  } else {
-    document.exitFullscreen?.();
-  }
-
+document.getElementById("fullscreenBtn").addEventListener("click", () => {
+  const target = document.querySelector(".map-area");
+  if (!document.fullscreenElement) target.requestFullscreen?.();
+  else document.exitFullscreen?.();
 });
 
-/* START */
+document.getElementById("spcBtn").addEventListener("click", () => {
+  window.open("https://www.spc.noaa.gov/", "_blank", "noopener");
+});
 
-loadRadar();
-
-setInterval(loadRadar, 5 * 60 * 1000);
+document.getElementById("systemStatus").textContent = "SYSTEM READY";
