@@ -48,8 +48,16 @@ const eeveeStatus = document.querySelector<HTMLSpanElement>(
   "#eevee-status"
 );
 
-// EEVEE's conversation history
 const eeveeHistory: ChatMessage[] = [];
+
+// Automatically select the correct backend
+const isLocal =
+  window.location.hostname === "localhost" ||
+  window.location.hostname === "127.0.0.1";
+
+const API_URL = isLocal
+  ? "http://localhost:3000"
+  : "https://veyra-eevee.minecraftmobileexplorer.workers.dev";
 
 function addMessage(role: ChatRole, text: string) {
   if (!messages) return;
@@ -128,11 +136,7 @@ async function sendToEevee(
   setStatus("EEVEE is thinking...");
 
   try {
-    const API_URL = window.location.hostname === "localhost"
-  ? "http://localhost:3000"
-  : "https://veyra-eevee.minecraftmobileexplorer.workers.dev";
-
-  const response = await fetch(`${API_URL}/api/eevee`, {
+    const response = await fetch(`${API_URL}/api/eevee`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json"
@@ -148,7 +152,7 @@ async function sendToEevee(
     const data = await response.json();
 
     if (!response.ok) {
-      throw new Error(data.error || "EEVEE could not respond.");
+      throw new Error(data.error || `Server error: ${response.status}`);
     }
 
     const answer = String(
@@ -164,11 +168,13 @@ async function sendToEevee(
     setStatus("Ready");
 
   } catch (error) {
-    console.error("EEVEE:", error);
+    console.error("EEVEE CONNECTION ERROR:", error);
 
     addMessage(
       "assistant",
-      "I couldn't connect. Check that the VEYRA server is running and your Groq API key is configured."
+      error instanceof Error
+        ? `Connection error: ${error.message}`
+        : "Unknown connection error."
     );
 
     setStatus("Connection error");
@@ -203,21 +209,13 @@ upload?.addEventListener("change", async () => {
   ];
 
   if (!allowedTypes.includes(file.type)) {
-    addMessage(
-      "assistant",
-      "Please upload a PNG, JPG, or WebP image."
-    );
-
+    addMessage("assistant", "Please upload a PNG, JPG, or WebP image.");
     upload.value = "";
     return;
   }
 
   if (file.size > 6 * 1024 * 1024) {
-    addMessage(
-      "assistant",
-      "That image is too large. Please use an image under 6 MB."
-    );
-
+    addMessage("assistant", "Please use an image under 6 MB.");
     upload.value = "";
     return;
   }
@@ -248,18 +246,12 @@ liveButton?.addEventListener("click", async () => {
   const map = window.veyraMap;
 
   if (!map) {
-    addMessage(
-      "assistant",
-      "The live radar map hasn't been connected yet."
-    );
+    addMessage("assistant", "The live radar map hasn't been connected yet.");
     return;
   }
 
   if (!window.html2canvas) {
-    addMessage(
-      "assistant",
-      "The screenshot library hasn't loaded. Refresh VEYRA and try again."
-    );
+    addMessage("assistant", "The screenshot library hasn't loaded. Refresh VEYRA and try again.");
     return;
   }
 
@@ -277,10 +269,7 @@ liveButton?.addEventListener("click", async () => {
       }
     );
 
-    const imageDataUrl = canvas.toDataURL(
-      "image/jpeg",
-      0.85
-    );
+    const imageDataUrl = canvas.toDataURL("image/jpeg", 0.85);
 
     await sendToEevee(
       "Analyze the current VEYRA radar screenshot. Describe visible precipitation patterns. Do not claim storm movement from a single frame.",
