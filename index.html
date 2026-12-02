@@ -2,274 +2,154 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+  <link rel="stylesheet" href="./ai/ai.css">
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-
-  <meta name="theme-color" content="#080e18">
-  <meta name="description" content="VEYRA TRACKING — Advanced Weather Intelligence">
-
-  <title>VEYRA TRACKING | Weather Intelligence</title>
-
-  <!-- PNG favicon -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#07111f">
+  <title>VEYRA TRACKING</title>
   <link rel="icon" type="image/png" href="./assets/veyra-logo.png">
   <link rel="apple-touch-icon" href="./assets/veyra-logo.png">
-
-  <!-- Leaflet map -->
-  <link
-    rel="stylesheet"
-    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-  >
-
-  <!-- Dashboard styling -->
-  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="style.css">
 </head>
-
 <body>
-
-  <!-- HEADER -->
   <header class="topbar">
-
-    <a class="brand" href="#" aria-label="VEYRA TRACKING home">
-
-      <img
-        class="brand-logo"
-        src="./assets/veyra-logo.png"
-        alt="VEYRA VT cloud logo"
-      >
-
-      <span class="brand-copy">
-        <strong>VEYRA</strong>
-        <small>TRACKING</small>
-      </span>
-
-    </a>
-
-    <div class="topbar-right">
-
-      <div class="system-status">
-        <span class="live-dot"></span>
-        <span>RADAR SYSTEM</span>
+    <div class="brand">
+      <img src="./assets/veyra-logo.png" alt="VEYRA logo">
+      <div>
+        <h1>VEYRA <span>TRACKING</span></h1>
+        <small>ADVANCED WEATHER INTELLIGENCE</small>
       </div>
-
-      <button
-        id="locateBtn"
-        class="icon-btn"
-        type="button"
-        title="My location"
-        aria-label="My location"
-      >◎</button>
-
-      <button
-        id="fullscreenBtn"
-        class="icon-btn"
-        type="button"
-        title="Fullscreen"
-        aria-label="Fullscreen"
-      >⛶</button>
-
     </div>
-
+    <div class="top-actions">
+      <span class="live-dot"></span>
+      <span id="systemStatus">CONNECTING</span>
+      <button id="locateBtn">MY LOCATION</button>
+      <button id="fullscreenBtn">FULLSCREEN</button>
+    </div>
   </header>
 
-
-  <!-- MAIN DASHBOARD -->
-  <main class="app-shell">
-
-    <!-- SIDEBAR -->
+  <main class="workspace">
     <aside class="sidebar">
+      <section class="panel">
+        <h2>RADAR CONTROLS</h2>
+        <label for="radarOpacity">Radar opacity</label>
+        <input id="radarOpacity" type="range" min="0" max="100" value="85">
+        <div class="split"><span>TRANSPARENT</span><span>OPAQUE</span></div>
+        <label for="timeline">Radar timeline</label>
+        <input id="timeline" type="range" min="0" max="0" value="0">
+        <div class="split"><span id="frameTime">Loading frames…</span><span id="frameCount">0 / 0</span></div>
+        <div class="button-row">
+          <button id="playBtn">PLAY</button>
+          <button id="refreshBtn">REFRESH</button>
+        </div>
+        <label for="speedSelect">Playback speed</label>
+        <select id="speedSelect">
+          <option value="1200">Slow</option>
+          <option value="700" selected>Normal</option>
+          <option value="350">Fast</option>
+        </select>
+        <div class="legend">
+          <strong>PRECIPITATION REFLECTIVITY</strong>
+          <div class="legend-bar"></div>
+          <div class="split"><span>LIGHT</span><span>HEAVY</span></div>
+          <small>RainViewer composite radar imagery</small>
+        </div>
+      </section>
 
-      <div class="section-heading">WEATHER LAYERS</div>
+      <section class="panel">
+        <h2>WEATHER INTELLIGENCE</h2>
+        <div class="search-row">
+          <input id="searchInput" placeholder="Search city or place">
+          <button id="searchBtn">GO</button>
+        </div>
+        <div id="weatherInfo" class="info-box">Select a location on the map to load its forecast.</div>
+        <button id="alertsBtn" class="wide">REFRESH LOCAL ALERTS</button>
+      </section>
 
+      <section class="panel">
+        <h2>MAP LAYERS</h2>
+        <label class="check"><input type="checkbox" id="radarToggle" checked> Radar</label>
+        <label class="check"><input type="checkbox" id="satelliteToggle"> Satellite imagery</label>
+        <label class="check"><input type="checkbox" id="alertsToggle" checked> NWS alert areas</label>
+        <p class="muted">Satellite is a separate imagery layer. Forecast conditions are shown in the weather panel.</p>
+      </section>
 
-      <!-- RADAR -->
-      <button class="layer-btn active" data-layer="radar" type="button">
+      <section class="panel">
+        <h2>TOOLS</h2>
+        <div class="button-row">
+          <button id="measureBtn">MEASURE</button>
+          <button id="trackBtn">TRACK POINTS</button>
+        </div>
+        <div id="toolInfo" class="info-box">Choose a tool, then click locations on the map.</div>
+        <button id="clearBtn" class="wide secondary">CLEAR MAP MARKS</button>
+        <button id="spcBtn" class="wide secondary">OPEN SPC OUTLOOKS</button>
+      </section>
 
-        <span class="layer-symbol radar-symbol"></span>
-
-        <span class="layer-info">
-          <b>Radar</b>
-          <small>Precipitation reflectivity</small>
-        </span>
-
-        <span class="toggle on"></span>
-
-      </button>
-
-
-      <!-- SATELLITE -->
-      <button class="layer-btn" data-layer="satellite" type="button">
-
-        <span class="layer-symbol satellite-symbol">✦</span>
-
-        <span class="layer-info">
-          <b>Satellite</b>
-          <small>GOES-East GeoColor</small>
-        </span>
-
-        <span class="toggle"></span>
-
-      </button>
-
-
-      <!-- ALERTS -->
-      <button class="layer-btn" data-layer="alerts" type="button">
-
-        <span class="layer-symbol alert-symbol">!</span>
-
-        <span class="layer-info">
-          <b>Active alerts</b>
-          <small>National Weather Service</small>
-        </span>
-
-        <span class="toggle"></span>
-
-      </button>
-
-
-      <!-- TOOLS -->
-      <div class="section-heading section-spaced">TOOLS</div>
-
-      <div class="search-wrap">
-
-        <input
-          id="searchInput"
-          type="search"
-          placeholder="Search a city or place..."
-          autocomplete="off"
-        >
-
-        <button id="searchBtn" type="button" aria-label="Search">
-          ⌕
-        </button>
-
-      </div>
-
-
-      <button id="pathBtn" class="tool-btn" type="button">
-        <span class="tool-icon">↗</span>
-        <span>Measure a path</span>
-      </button>
-
-
-      <button id="spcBtn" class="tool-btn" type="button">
-        <span class="tool-icon">▦</span>
-        <span>SPC outlooks</span>
-        <span class="external">↗</span>
-      </button>
-
-
-      <!-- ALERT LIST -->
-      <div class="section-heading section-spaced">
-        ACTIVE ALERTS
-      </div>
-
-      <div id="alertList" class="alert-list">
-
-        <p class="muted">
-          Turn on Active alerts to load alerts near the map.
-        </p>
-
-      </div>
-
-
-      <div class="sidebar-footer">
-        <span class="live-dot"></span>
-        <span>VEYRA WEATHER SYSTEM</span>
-      </div>
-
+      <section class="panel">
+        <h2>ACTIVE WEATHER ALERTS</h2>
+        <div id="alertList" class="info-box">Loading alerts…</div>
+      </section>
     </aside>
 
-
-    <!-- MAP AREA -->
-    <section class="map-panel">
-
+    <section class="map-area">
+      <div class="map-heading">
+        <div>
+          <strong>LIVE RADAR MAP</strong>
+          <small id="mapStatus">Loading map layers…</small>
+        </div>
+        <div id="coordinates">LAT -- / LON --</div>
+      </div>
       <div id="map"></div>
-
-
-      <!-- MAP STATUS -->
-      <div class="map-top-controls">
-
-        <div class="map-label">
-          <span class="live-dot"></span>
-          <span id="mapStatus">RADAR VIEW</span>
-        </div>
-
-        <div class="map-coordinates" id="coordinates">
-          LAT — · LON —
-        </div>
-
-      </div>
-
-
-      <!-- RADAR TIMELINE -->
-      <div class="timeline-panel">
-
-        <div class="timeline-head">
-          <span>RADAR TIMELINE</span>
-          <span id="frameTime">Loading latest frame...</span>
-        </div>
-
-
-        <div class="timeline-controls">
-
-          <button
-            id="playBtn"
-            class="play-btn"
-            type="button"
-            aria-label="Play radar"
-          >▶</button>
-
-          <input
-            id="timeline"
-            type="range"
-            min="0"
-            max="0"
-            value="0"
-            aria-label="Radar timeline"
-          >
-
-          <select id="speedSelect" aria-label="Playback speed">
-            <option value="900">1×</option>
-            <option value="500">1.5×</option>
-            <option value="250">2×</option>
-          </select>
-
-          <button
-            id="refreshBtn"
-            class="refresh-btn"
-            type="button"
-            title="Refresh radar"
-            aria-label="Refresh radar"
-          >↻</button>
-
-        </div>
-
-
-        <div class="timeline-foot">
-          <span id="frameCount">RADAR FRAMES</span>
-          <span>RAINVIEWER</span>
-        </div>
-
-      </div>
-
-
-      <!-- PATH TOOL INFORMATION -->
-      <div id="pathInfo" class="path-info hidden"></div>
-
-
-      <!-- ATTRIBUTION -->
-      <div class="map-attribution">
-        Map © OpenStreetMap · Radar © RainViewer · Satellite © NASA GIBS
-      </div>
-
+      <footer>
+        <span>Map: OpenStreetMap contributors</span>
+        <span>Radar: RainViewer</span>
+        <span>Alerts / forecast: NOAA NWS</span>
+      </footer>
     </section>
-
   </main>
 
-
-  <!-- SCRIPTS -->
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="./app.js"></script>
+  <script src="radar.js"></script>
+  <script src="weather.js"></script>
+  <script src="app.js"></script>
+  <aside class="eevee-panel">
+  <header class="eevee-header">
+    <h2>EEVEE</h2>
+    <span>VEYRA WEATHER INTELLIGENCE</span>
+    <span id="eevee-status">Ready</span>
+  </header>
 
+  <div id="eevee-messages"></div>
+
+  <div class="eevee-tools">
+    <button type="button" id="eevee-live">
+      Analyze Live Radar
+    </button>
+
+    <label for="eevee-upload">
+      Upload Screenshot
+    </label>
+
+    <input
+      id="eevee-upload"
+      type="file"
+      accept="image/png,image/jpeg,image/webp"
+      hidden
+    />
+  </div>
+
+  <form id="eevee-form">
+    <textarea
+      id="eevee-input"
+      placeholder="Ask EEVEE about the weather..."
+      required
+    ></textarea>
+    <button type="submit">Send</button>
+  </form>
+</aside>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script type="module" src="./ai/build/ai.js"></script>
 </body>
 </html>
