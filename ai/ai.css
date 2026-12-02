@@ -1,0 +1,150 @@
+.eevee-panel {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 10000;
+  width: 370px;
+  height: 540px;
+  max-height: calc(100vh - 44px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: #eaf2ff;
+  background: #101827;
+  border: 1px solid #263951;
+  border-radius: 16px;
+  box-shadow: 0 12px 45px #0009;
+  font-family: Arial, sans-serif;
+}
+
+.eevee-header {
+  padding: 17px;
+  background: #17263b;
+  border-bottom: 1px solid #293d56;
+}
+
+.eevee-header h2 {
+  margin: 0;
+  font-size: 19px;
+  letter-spacing: 2px;
+}
+
+.eevee-header span {
+  color: #8da9c9;
+  font-size: 12px;
+}
+
+#eevee-status {
+  display: block;
+  margin-top: 7px;
+  color: #72b9ff;
+}
+
+#eevee-messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.eevee-message {
+  max-width: 90%;
+  padding: 11px 13px;
+  border-radius: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.eevee-message strong {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: #83baff;
+}
+
+.eevee-message p {
+  margin: 0;
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+
+.eevee-message.assistant {
+  align-self: flex-start;
+  background: #1b2b40;
+}
+
+.eevee-message.user {
+  align-self: flex-end;
+  background: #174c82;
+}
+
+.eevee-tools {
+  display: flex;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid #293d56;
+}
+
+.eevee-tools button,
+.eevee-tools label {
+  flex: 1;
+  padding: 10px 6px;
+  color: #dcecff;
+  background: #203650;
+  border: 1px solid #355574;
+  border-radius: 8px;
+  font-size: 11px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.eevee-tools button:hover,
+.eevee-tools label:hover {
+  background: #28517a;
+}
+
+#eevee-form {
+  display: flex;
+  gap: 8px;
+  padding: 12px;
+  background: #0c1420;
+}
+
+#eevee-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 42px;
+  max-height: 100px;
+  resize: vertical;
+  padding: 11px;
+  color: white;
+  background: #17263b;
+  border: 1px solid #344b65;
+  border-radius: 8px;
+  outline: none;
+}
+
+#eevee-form button {
+  padding: 0 15px;
+  color: white;
+  background: #1976c9;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+#eevee-form button:hover {
+  background: #258ce5;
+}
+
+@media (max-width: 520px) {
+  .eevee-panel {
+    right: 10px;
+    bottom: 10px;
+    width: calc(100vw - 20px);
+    height: min(540px, calc(100vh - 20px));
+  }
+}
